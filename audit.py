@@ -11,6 +11,15 @@ from evaluate import evaluate_rows
 from learned import predict, train_rows
 
 
+COUNT_KEYS = (
+    "localized",
+    "predicted_boxes",
+    "annotations",
+    "defective_pairs_called_clear",
+    "uninspectable",
+)
+
+
 def paths(row):
     return tuple(Path(p) for p in row.split())
 
@@ -51,7 +60,7 @@ def image_overlap(root, training, official, suffix):
 
 def counts(root, rows, model):
     report = evaluate_rows(root, rows, lambda a, b: predict(model, a, b))
-    return {k: report[k] for k in ("localized", "predicted_boxes", "annotations")}
+    return {key: report[key] for key in COUNT_KEYS}
 
 
 def run(root):
@@ -67,7 +76,7 @@ def run(root):
     for suffix in ("_temp.jpg", "_test.jpg"):
         report[suffix] = image_overlap(root, training, official, suffix)
     print("SPLIT", json.dumps(report), flush=True)
-    total = dict(localized=0, predicted_boxes=0, annotations=0)
+    total = dict.fromkeys(COUNT_KEYS, 0)
     folds = []
     for fit, holdout in GroupKFold(n_splits=5).split(training, groups=groups):
         fit_rows = [training[i] for i in fit]
@@ -80,8 +89,10 @@ def run(root):
             total[key] += validation[key]
     precision = total["localized"] / max(1,total["predicted_boxes"])
     recall = total["localized"] / max(1,total["annotations"])
-    report.update(folds=folds, grouped_precision=precision, grouped_recall=recall)
+    report.update(folds=folds, grouped_precision=precision, grouped_recall=recall,
+                  grouped_validation_counts=total)
     Path("group-validation.json").write_text(json.dumps(report,indent=2))
+    print("GROUPED", json.dumps(total), flush=True)
     if precision < .895 or recall < .91:
         raise RuntimeError(f"Grouped regression: precision={precision:.4f}, recall={recall:.4f}")
 

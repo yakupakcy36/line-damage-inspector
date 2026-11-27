@@ -1,4 +1,5 @@
 numpy==2.2.6
 opencv-python-headless==4.12.0.88
+pillow==13.0.0
 scikit-learn==1.7.2
-skops==0.13.0
+skops==0.16.0

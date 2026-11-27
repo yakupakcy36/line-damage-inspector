@@ -34,9 +34,19 @@ def inspect(reference, image, *, register=True):
             "shift_px": [dx, dy], "excluded_border_px": margin}
 
 
-if __name__ == "__main__":
+def main():
+    from image_io import read_image_pair
+
     parser = argparse.ArgumentParser()
     parser.add_argument("reference")
     parser.add_argument("image")
     args = parser.parse_args()
-    print(json.dumps(inspect(cv2.imread(args.reference, 0), cv2.imread(args.image, 0))))
+    try:
+        reference, image = read_image_pair(args.reference, args.image)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(json.dumps(inspect(reference, image)))
+
+
+if __name__ == "__main__":
+    main()

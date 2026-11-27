@@ -1,5 +1,7 @@
 """Train a candidate filter and box refiner on paired DeepPCB training images."""
 import argparse
+from hashlib import sha256
+import json
 from pathlib import Path
 
 import cv2
@@ -7,6 +9,11 @@ import numpy as np
 from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
 
 from inspection import inspect
+
+
+PATCH_RADII = (4, 8, 16)
+PATCH_SIDE = 4
+FEATURE_COUNT = 2 + len(PATCH_RADII) * (3 * PATCH_SIDE ** 2 + 1)
 
 
 def features(reference, image, result):
@@ -18,11 +25,11 @@ def features(reference, image, result):
     for x, y, r, b in result["boxes"]:
         cx, cy = (x+r)//2, (y+b)//2
         row = [r-x, b-y]
-        for radius in (4, 8, 16):
+        for radius in PATCH_RADII:
             region = np.s_[max(0,cy-radius):min(h,cy+radius), max(0,cx-radius):min(w,cx+radius)]
             for plane in (residual, aligned, image):
                 patch = plane[region]
-                row.extend(cv2.resize(patch, (4, 4), interpolation=cv2.INTER_AREA).ravel())
+                row.extend(cv2.resize(patch, (PATCH_SIDE, PATCH_SIDE), interpolation=cv2.INTER_AREA).ravel())
             row.append(np.mean(residual[region] > 80))
         rows.append(row)
     return np.asarray(rows, dtype=np.float32)
@@ -92,31 +99,52 @@ def predict(models, reference, image):
     return {**result, "status": "suspect" if boxes else "clear", "boxes": boxes}
 
 
-if __name__ == "__main__":
-    import json
-    import skops.io as sio
-    from evaluate import evaluate
+def run_benchmark(dataset, output):
+    from skops.io import dumps
 
-    parser = argparse.ArgumentParser()
+    from evaluate import evaluate
+    from model_io import load_model
+
+    models = train(dataset)
+    encoded = dumps(models)
+    output.write_bytes(encoded)
+    loaded = load_model(output, expected_sha256=sha256(encoded).hexdigest(),
+                        expected_features=FEATURE_COUNT)
+    row = (dataset / "trainval.txt").read_text().splitlines()[0]
+    reference, image, _ = read_pair(dataset, row)
+    if predict(models, reference, image) != predict(loaded, reference, image):
+        raise RuntimeError("Reloaded model produced different detections")
+    return evaluate(dataset, detector=lambda r, i: predict(loaded, r, i))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    benchmark = commands.add_parser("benchmark")
+    benchmark = commands.add_parser("benchmark", help="train and evaluate on DeepPCB")
     benchmark.add_argument("dataset", type=Path)
     benchmark.add_argument("--model", type=Path, required=True)
-    inference = commands.add_parser("predict")
+    inference = commands.add_parser("predict", help="inspect a pair with a verified model")
     inference.add_argument("model", type=Path)
-    inference.add_argument("reference")
-    inference.add_argument("image")
+    inference.add_argument("reference", type=Path)
+    inference.add_argument("image", type=Path)
+    inference.add_argument("--model-sha256", required=True, help="SHA-256 from the trusted model publisher")
     args = parser.parse_args()
     cv2.setNumThreads(1)
-    if args.command == "predict":
-        models = sio.load(args.model, trusted=[])
-        print(json.dumps(predict(models, cv2.imread(args.reference, 0), cv2.imread(args.image, 0))))
-    else:
-        models = train(args.dataset)
-        sio.dump(models, args.model)
-        loaded = sio.load(args.model, trusted=[])
-        row = (args.dataset / "trainval.txt").read_text().splitlines()[0]
-        ref, image, _ = read_pair(args.dataset, row)
-        if predict(models, ref, image) != predict(loaded, ref, image):
-            raise RuntimeError("Reloaded model produced different detections")
-        print(json.dumps(evaluate(args.dataset, detector=lambda r, i: predict(loaded, r, i)), indent=2))
+    if args.command == "benchmark":
+        print(json.dumps(run_benchmark(args.dataset, args.model), indent=2))
+        return
+
+    from image_io import read_image_pair
+    from model_io import load_model
+
+    try:
+        reference, image = read_image_pair(args.reference, args.image)
+        models = load_model(args.model, expected_sha256=args.model_sha256,
+                            expected_features=FEATURE_COUNT)
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(json.dumps(predict(models, reference, image)))
+
+
+if __name__ == "__main__":
+    main()

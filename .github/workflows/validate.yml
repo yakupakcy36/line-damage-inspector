@@ -7,15 +7,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
+      - run: python -m pip check
       - run: python -m unittest -v
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: tangsanli5201/DeepPCB
           ref: 08e98c4db5922613fb97176eb3d6497d48260cb1
@@ -41,14 +42,17 @@ jobs:
       - name: Stage and verify the standalone package
         shell: bash
         run: |
-          mkdir "$RUNNER_TEMP/pcb-inspector"
-          cp pcb.skops report.json learned-report.json group-validation.json learned.py inspection.py evaluate.py requirements.txt README.md "$RUNNER_TEMP/pcb-inspector/"
+          package="$RUNNER_TEMP/pcb-inspector"
+          mkdir "$package"
+          cp pcb.skops report.json learned-report.json group-validation.json \
+            learned.py inspection.py image_io.py model_io.py evaluate.py requirements.txt README.md "$package/"
+          model_sha=$(sha256sum "$package/pcb.skops" | cut -d ' ' -f 1)
           sample=$(awk 'NR==1 {print $1}' dataset/PCBData/trainval.txt)
           base="$PWD/dataset/PCBData/${sample%.*}"
-          cd "$RUNNER_TEMP/pcb-inspector"
-          python learned.py predict pcb.skops "${base}_temp.jpg" "${base}_test.jpg" > "$RUNNER_TEMP/prediction.json"
-          python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["status"] == "suspect" and p["boxes"]' "$RUNNER_TEMP/prediction.json"
-      - uses: actions/upload-artifact@v4
+          python check_package.py "$package" "$model_sha" "${base}_temp.jpg" "${base}_test.jpg"
+          printf '### Verified model\n\n`pcb.skops` SHA-256\n\n`%s`\n' "$model_sha" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pcb-inspector
           path: ${{ runner.temp }}/pcb-inspector/
+          if-no-files-found: error
