@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -41,6 +44,19 @@ class ImageInputTest(unittest.TestCase):
         path.write_bytes(b"not an image")
         with self.assertRaisesRegex(ValueError, "readable JPEG, PNG or BMP"):
             read_image(path)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFOs")
+    def test_baseline_cli_rejects_a_fifo_without_waiting_for_a_writer(self):
+        path = self.root / "image.png"
+        os.mkfifo(path)
+        cli = Path(__file__).with_name("inspection.py")
+        result = subprocess.run(
+            [sys.executable, str(cli), str(path), str(path)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("regular file", result.stderr)
 
     def test_rejects_oversized_header_without_decoding(self):
         path = self.write_png("large.png", np.zeros((32, 4097), dtype=np.uint8))

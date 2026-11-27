@@ -18,6 +18,8 @@ COUNT_KEYS = (
     "defective_pairs_called_clear",
     "uninspectable",
 )
+# Baseline from the pinned DeepPCB revision, GitHub Actions run 45995528636.
+PAIR_OUTCOME_LIMITS = {"defective_pairs_called_clear": 0, "uninspectable": 27}
 
 
 def paths(row):
@@ -63,6 +65,12 @@ def counts(root, rows, model):
     return {key: report[key] for key in COUNT_KEYS}
 
 
+def check_pair_outcomes(counts):
+    for outcome, limit in PAIR_OUTCOME_LIMITS.items():
+        if counts[outcome] > limit:
+            raise RuntimeError(f"Grouped regression: {outcome}={counts[outcome]}, maximum={limit}")
+
+
 def run(root):
     training = (root / "trainval.txt").read_text().splitlines()
     official = (root / "test.txt").read_text().splitlines()
@@ -90,11 +98,12 @@ def run(root):
     precision = total["localized"] / max(1,total["predicted_boxes"])
     recall = total["localized"] / max(1,total["annotations"])
     report.update(folds=folds, grouped_precision=precision, grouped_recall=recall,
-                  grouped_validation_counts=total)
+                  grouped_validation_counts=total, grouped_pair_outcome_limits=PAIR_OUTCOME_LIMITS)
     Path("group-validation.json").write_text(json.dumps(report,indent=2))
     print("GROUPED", json.dumps(total), flush=True)
     if precision < .895 or recall < .91:
         raise RuntimeError(f"Grouped regression: precision={precision:.4f}, recall={recall:.4f}")
+    check_pair_outcomes(total)
 
 
 if __name__ == "__main__":

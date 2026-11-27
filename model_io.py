@@ -4,11 +4,12 @@ import hashlib
 import hmac
 import os
 import re
-import stat
 
 import numpy as np
 from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
 import skops.io as sio
+
+from bounded_io import read_regular_file
 
 
 _MAX_MODEL_BYTES = 128 * 1024 * 1024
@@ -27,23 +28,11 @@ def load_model(
     ):
         raise ModelInputError("expected model SHA-256 must be 64 hexadecimal characters")
 
-    # Nonblocking open lets us reject a non-regular file without waiting on a pipe.
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        with os.fdopen(os.open(path, flags), "rb") as model_file:
-            metadata = os.fstat(model_file.fileno())
-            if not stat.S_ISREG(metadata.st_mode):
-                raise ModelInputError("model path must point to a regular file")
-            if not 0 < metadata.st_size <= _MAX_MODEL_BYTES:
-                raise ModelInputError(f"model file must contain 1 to {_MAX_MODEL_BYTES} bytes")
-            data = model_file.read(metadata.st_size + 1)
-    except ModelInputError:
-        raise
+        data = read_regular_file(path, max_bytes=_MAX_MODEL_BYTES, label="model")
     except (OSError, TypeError, ValueError) as exc:
-        raise ModelInputError(f"cannot read model file {path}") from exc
+        raise ModelInputError(str(exc)) from exc
 
-    if len(data) != metadata.st_size:
-        raise ModelInputError("model file size changed while reading")
     if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), expected_sha256.lower()):
         raise ModelInputError("model SHA-256 does not match the trusted digest")
 

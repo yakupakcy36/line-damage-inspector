@@ -1,11 +1,13 @@
 """Read bounded image files at the command-line boundary."""
 
 from io import BytesIO
-from pathlib import Path
+import warnings
 
 import cv2
 import numpy as np
 from PIL import Image
+
+from bounded_io import read_regular_file
 
 
 MIN_SIDE = 32
@@ -16,21 +18,13 @@ IMAGE_FORMATS = ("JPEG", "PNG", "BMP")
 
 
 def read_image(path):
-    path = Path(path)
+    encoded = read_regular_file(path, max_bytes=MAX_IMAGE_BYTES, label="image")
     try:
-        if not path.is_file():
-            raise ValueError(f"expected an image file at {path}")
-        with path.open("rb") as stream:
-            encoded = stream.read(MAX_IMAGE_BYTES + 1)
-    except OSError as exc:
-        raise ValueError(f"cannot read image at {path}") from exc
-    if len(encoded) > MAX_IMAGE_BYTES:
-        raise ValueError(f"image at {path} exceeds 16 MiB")
-
-    try:
-        with Image.open(BytesIO(encoded), formats=IMAGE_FORMATS) as header:
-            width, height = header.size
-    except Image.DecompressionBombError as exc:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(encoded), formats=IMAGE_FORMATS) as header:
+                width, height = header.size
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         raise ValueError(f"image dimensions out of range at {path}") from exc
     except (OSError, SyntaxError, ValueError) as exc:
         raise ValueError(f"expected a readable JPEG, PNG or BMP at {path}") from exc
