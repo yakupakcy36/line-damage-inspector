@@ -58,9 +58,10 @@ jobs:
         shell: bash
         run: |
           package="$RUNNER_TEMP/pcb-inspector"
-          mkdir "$package"
+          mkdir -p "$package/docs/figures"
           cp pcb.skops report.json learned-report.json group-validation.json \
             learned.py inspection.py bounded_io.py image_io.py model_io.py evaluate.py requirements.txt README.md "$package/"
+          cp docs/figures/synthetic-defect.svg "$package/docs/figures/"
           model_sha=$(sha256sum "$package/pcb.skops" | cut -d ' ' -f 1)
           sample=$(awk 'NR==1 {print $1}' dataset/PCBData/trainval.txt)
           base="$PWD/dataset/PCBData/${sample%.*}"

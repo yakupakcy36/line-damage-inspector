@@ -2,6 +2,12 @@
 
 Offline PCB defect localization from two photographs taken at the same scale and orientation. The reference shows an intact board. Each command returns candidate boxes in the inspected image.
 
+## Example detection
+
+![A synthetic missing-material defect with the bounding box returned by the baseline detector.](docs/figures/synthetic-defect.svg)
+
+The baseline returned `suspect` and localized the missing material at `[93, 91, 109, 104]` in the original 256 × 256 image. The figure shows a colorized crop of the synthetic input. [Regression fixture](https://github.com/yakupakcy36/line-damage-inspector/blob/main/test_inspection.py) · [GitHub Actions checks](https://github.com/yakupakcy36/line-damage-inspector/actions/workflows/validate.yml)
+
 ## Run one inspection
 
 Download the **pcb-inspector** artifact and copy the model SHA-256 from the summary of the same successful [GitHub Actions run](https://github.com/yakupakcy36/line-damage-inspector/actions/workflows/validate.yml). Extract the archive, open its directory, then run the following commands with Python 3.12. Replace `<sha256-from-run-summary>` with the copied digest.
